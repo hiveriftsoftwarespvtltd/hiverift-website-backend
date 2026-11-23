@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsEmail,
   IsEnum,
   IsNotEmpty,
@@ -47,11 +48,16 @@ export class CreateUserDto {
   @MinLength(6, { message: 'Password must be at least 6 characters long' })
   password!: string;
 
-  @IsEnum(['Admin', 'Sales', 'Blog'], {
-    message: 'Role must be Admin, Sales, or Blog',
+  @IsEnum(['SuperAdmin', 'Admin', 'Sales', 'Blog'], {
+    message: 'Role must be SuperAdmin, Admin, Sales, or Blog',
   })
   @IsNotEmpty()
   role!: UserRole;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  permissions?: string[];
 }
 
 export class UpdateUserDto {
@@ -64,8 +70,13 @@ export class UpdateUserDto {
   email?: string;
 
   @IsOptional()
-  @IsEnum(['Admin', 'Sales', 'Blog'])
+  @IsEnum(['SuperAdmin', 'Admin', 'Sales', 'Blog'])
   role?: UserRole;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  permissions?: string[];
 
   @IsOptional()
   isActive?: boolean;

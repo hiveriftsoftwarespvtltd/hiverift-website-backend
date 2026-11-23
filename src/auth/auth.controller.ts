@@ -65,31 +65,31 @@ export class AuthController {
     return this.authService.changePassword(user.id, dto);
   }
 
-  // --- Admin User Management (Admin Only) ---
+  // --- Admin User Management (SuperAdmin & Admin) ---
   @Get('users')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('Admin')
+  @Roles('SuperAdmin', 'Admin')
   getAllUsers() {
     return this.authService.getAllUsers();
   }
 
   @Post('users')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('Admin')
+  @Roles('SuperAdmin', 'Admin')
   createUser(@Body() dto: CreateUserDto) {
     return this.authService.createUser(dto);
   }
 
   @Patch('users/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('Admin')
+  @Roles('SuperAdmin', 'Admin')
   updateUser(@Param('id') id: string, @Body() dto: UpdateUserDto) {
     return this.authService.updateUser(id, dto);
   }
 
   @Delete('users/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('Admin')
+  @Roles('SuperAdmin', 'Admin')
   deleteUser(@Param('id') id: string, @CurrentUser() user: any) {
     return this.authService.deleteUser(id, user.id);
   }

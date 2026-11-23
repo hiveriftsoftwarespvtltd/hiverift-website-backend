@@ -3,7 +3,7 @@ import { Document } from 'mongoose';
 
 export type UserDocument = User & Document;
 
-export type UserRole = 'Admin' | 'Sales' | 'Blog';
+export type UserRole = 'SuperAdmin' | 'Admin' | 'Sales' | 'Blog';
 
 @Schema({
   timestamps: true,
@@ -21,10 +21,13 @@ export class User {
 
   @Prop({
     required: true,
-    enum: ['Admin', 'Sales', 'Blog'],
+    enum: ['SuperAdmin', 'Admin', 'Sales', 'Blog'],
     default: 'Admin',
   })
   role!: UserRole;
+
+  @Prop({ type: [String], default: [] })
+  permissions!: string[];
 
   @Prop({ required: false })
   phone?: string;

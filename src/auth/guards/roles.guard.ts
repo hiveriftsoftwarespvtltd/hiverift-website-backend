@@ -29,8 +29,8 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Access denied: User role not identified.');
     }
 
-    // Admin has superuser access to everything
-    if (user.role === 'Admin') {
+    // SuperAdmin and Admin have superuser access to everything
+    if (user.role === 'SuperAdmin' || user.role === 'Admin') {
       return true;
     }
 

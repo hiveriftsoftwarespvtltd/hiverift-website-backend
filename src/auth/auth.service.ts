@@ -52,37 +52,50 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
-   * Seed default system roles: Admin, Sales, Blog Team
+   * Seed default system roles: SuperAdmin, Admin, Sales, Blog Team
    */
   private async seedDefaultUsers() {
     try {
       // Clean up legacy admin@hiverift.com if present
       await this.userModel.deleteMany({ email: 'admin@hiverift.com' });
 
-      const adminEmail = 'hiverift@gmail.com';
+      const superAdminEmail = 'hiverift@gmail.com';
       const defaultPassword = 'admin123';
       const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+      const fullPerms = [
+        'dashboard',
+        'inquiries',
+        'blogs',
+        'testimonials',
+        'case-studies',
+        'security',
+        'careers',
+        'website',
+      ];
 
-      const existingAdmin = await this.userModel.findOne({ email: adminEmail });
-      if (!existingAdmin) {
+      const existingSuperAdmin = await this.userModel.findOne({ email: superAdminEmail });
+      if (!existingSuperAdmin) {
         await this.userModel.create({
-          email: adminEmail,
-          name: 'HiveRift Administrator',
-          role: 'Admin' as UserRole,
+          email: superAdminEmail,
+          name: 'HiveRift Super Administrator',
+          role: 'SuperAdmin' as UserRole,
+          permissions: fullPerms,
           password: hashedPassword,
           isActive: true,
         });
         this.logger.log(
-          `🌱 [Seed] Initialized primary administrator: ${adminEmail} (password: ${defaultPassword})`,
+          `🌱 [Seed] Initialized primary SuperAdmin: ${superAdminEmail} (password: ${defaultPassword})`,
         );
       } else {
-        // Ensure admin password is reset to admin123 so the user can log in immediately
-        existingAdmin.password = hashedPassword;
-        existingAdmin.role = 'Admin' as UserRole;
-        existingAdmin.isActive = true;
-        await existingAdmin.save();
+        existingSuperAdmin.role = 'SuperAdmin' as UserRole;
+        existingSuperAdmin.isActive = true;
+        existingSuperAdmin.permissions = fullPerms;
+        if (!existingSuperAdmin.name || existingSuperAdmin.name === 'HiveRift Administrator') {
+          existingSuperAdmin.name = 'HiveRift Super Administrator';
+        }
+        await existingSuperAdmin.save();
         this.logger.log(
-          `🔒 [Security] Verified primary administrator: ${adminEmail} (role: Admin, active)`,
+          `🔒 [Security] Verified primary SuperAdmin: ${superAdminEmail} (role: SuperAdmin, active)`,
         );
       }
     } catch (err: any) {
@@ -94,35 +107,35 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
-   * Step 1: Validate Email & Password -> Dispatch 6-Digit OTP to hiverift@gmail.com
+   * Validate Email & Password:
+   * - SuperAdmin: Dispatches 6-Digit 2FA OTP to registered email
+   * - Admin / Staff: Direct login with email & password (No OTP required)
    */
   async login(loginDto: LoginDto) {
     const email = loginDto.email.trim().toLowerCase();
     const pass = loginDto.password;
 
-    // Strict Enforcement: Only hiverift@gmail.com is authorized for Admin CMS access
-    if (email !== 'hiverift@gmail.com') {
-      throw new UnauthorizedException(
-        'Access denied. Only hiverift@gmail.com is authorized for administrator access.',
-      );
-    }
-
     let user = await this.userModel.findOne({ email });
-    if (!user) {
-      // Auto-create administrator account if missing
+
+    // Auto-create SuperAdmin account if missing
+    if (!user && email === 'hiverift@gmail.com') {
       const hashedPassword = await bcrypt.hash('admin123', 10);
       user = await this.userModel.create({
         email: 'hiverift@gmail.com',
-        name: 'HiveRift Administrator',
-        role: 'Admin' as UserRole,
+        name: 'HiveRift Super Administrator',
+        role: 'SuperAdmin' as UserRole,
         password: hashedPassword,
         isActive: true,
       });
     }
 
+    if (!user) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+
     if (!user.isActive) {
       throw new UnauthorizedException(
-        'Your administrator account is disabled.',
+        'Your account is disabled. Please contact the administrator.',
       );
     }
 
@@ -149,50 +162,86 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Invalid email or password.');
     }
 
-    // Generate secure 6-digit numeric OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const tempToken = uuidv4();
+    const isSuperAdmin =
+      user.role === 'SuperAdmin' || user.email === 'hiverift@gmail.com';
 
-    // Store in active OTP sessions (valid for 10 minutes)
-    this.otpSessions.set(tempToken, {
-      tempToken,
-      userId: (user as any)._id.toString(),
+    // ONLY SuperAdmin enforces Two-Factor OTP authentication
+    if (isSuperAdmin) {
+      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const tempToken = uuidv4();
+
+      this.otpSessions.set(tempToken, {
+        tempToken,
+        userId: (user as any)._id.toString(),
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        otp,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        attempts: 0,
+      });
+
+      this.logger.log(
+        `🔐 [SuperAdmin 2FA OTP] Code generated for ${user.email} -> sent to ${this.REGISTERED_OTP_EMAIL} [OTP: ${otp}]`,
+      );
+
+      try {
+        await this.sendOtpEmail(
+          this.REGISTERED_OTP_EMAIL,
+          otp,
+          user.name,
+          user.email,
+        );
+      } catch (mailErr: any) {
+        this.logger.error(
+          `❌ Failed to send OTP email: ${mailErr?.message || mailErr}`,
+        );
+      }
+
+      return {
+        success: true,
+        requireOtp: true,
+        tempToken,
+        targetEmail: this.REGISTERED_OTP_EMAIL,
+        maskedEmail: 'hi***@gmail.com',
+        userRole: user.role,
+        userName: user.name,
+        message: `A 6-digit verification code has been dispatched to ${this.REGISTERED_OTP_EMAIL}.`,
+      };
+    }
+
+    // Standard Admin / Sales / Blog -> Direct Login with Email & Password (NO OTP)
+    await this.userModel.findByIdAndUpdate((user as any)._id, {
+      lastLogin: new Date(),
+    });
+
+    const payload = {
+      sub: (user as any)._id.toString(),
       email: user.email,
       name: user.name,
       role: user.role,
-      otp,
-      expiresAt: Date.now() + 10 * 60 * 1000,
-      attempts: 0,
+    };
+
+    const token = this.jwtService.sign(payload, {
+      expiresIn: '36500d',
     });
 
-    // Always log OTP for security tracking and fast developer verification
     this.logger.log(
-      `🔐 [HiveRift 2FA OTP] Code generated for ${user.email} -> sent to ${this.REGISTERED_OTP_EMAIL} [OTP: ${otp}]`,
+      `✅ [Direct Login] Admin user ${user.email} logged in with role '${user.role}' without 2FA`,
     );
-
-    // Dispatch OTP email to hiverift@gmail.com
-    try {
-      await this.sendOtpEmail(
-        this.REGISTERED_OTP_EMAIL,
-        otp,
-        user.name,
-        user.email,
-      );
-    } catch (mailErr: any) {
-      this.logger.error(
-        `❌ Failed to send OTP email: ${mailErr?.message || mailErr}`,
-      );
-    }
 
     return {
       success: true,
-      requireOtp: true,
-      tempToken,
-      targetEmail: this.REGISTERED_OTP_EMAIL,
-      maskedEmail: 'hi***@gmail.com',
-      userRole: user.role,
-      userName: user.name,
-      message: `A 6-digit verification code has been dispatched to ${this.REGISTERED_OTP_EMAIL}.`,
+      requireOtp: false,
+      token,
+      user: {
+        id: (user as any)._id.toString(),
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        permissions: (user as any).permissions || [],
+      },
+      message: 'Login successful. Welcome back!',
     };
   }
 
@@ -252,6 +301,21 @@ export class AuthService implements OnModuleInit {
       `✅ [2FA Verified] User ${session.email} logged in successfully with role '${session.role}'`,
     );
 
+    const userDoc = await this.userModel.findById(session.userId);
+    const userPerms =
+      userDoc?.permissions && userDoc.permissions.length > 0
+        ? userDoc.permissions
+        : [
+            'dashboard',
+            'inquiries',
+            'blogs',
+            'testimonials',
+            'case-studies',
+            'security',
+            'careers',
+            'website',
+          ];
+
     return {
       success: true,
       message: 'Authentication successful. Access granted.',
@@ -261,6 +325,7 @@ export class AuthService implements OnModuleInit {
         email: session.email,
         name: session.name,
         role: session.role,
+        permissions: userPerms,
       },
     };
   }
@@ -417,10 +482,36 @@ export class AuthService implements OnModuleInit {
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const defaultPerms =
+      dto.permissions && dto.permissions.length > 0
+        ? dto.permissions
+        : dto.role === 'Admin' || dto.role === 'SuperAdmin'
+        ? [
+            'dashboard',
+            'inquiries',
+            'blogs',
+            'testimonials',
+            'case-studies',
+            'security',
+            'careers',
+            'website',
+          ]
+        : dto.role === 'Sales'
+        ? [
+            'dashboard',
+            'inquiries',
+            'testimonials',
+            'case-studies',
+            'careers',
+            'website',
+          ]
+        : ['blogs', 'careers', 'website'];
+
     const newUser = await this.userModel.create({
       email,
       name: dto.name.trim(),
       role: dto.role,
+      permissions: defaultPerms,
       password: hashedPassword,
       isActive: true,
     });
@@ -433,6 +524,7 @@ export class AuthService implements OnModuleInit {
         email: newUser.email,
         name: newUser.name,
         role: newUser.role,
+        permissions: newUser.permissions,
         isActive: newUser.isActive,
       },
     };
@@ -447,7 +539,21 @@ export class AuthService implements OnModuleInit {
       throw new NotFoundException('Target user not found.');
     }
 
+    if (user.email === 'hiverift@gmail.com' || user.role === 'SuperAdmin') {
+      if (dto.role && dto.role !== 'SuperAdmin') {
+        throw new BadRequestException(
+          'Cannot demote the primary SuperAdmin account.',
+        );
+      }
+      if (dto.isActive === false) {
+        throw new BadRequestException(
+          'Cannot deactivate the primary SuperAdmin account.',
+        );
+      }
+    }
+
     if (dto.role) user.role = dto.role;
+    if (dto.permissions !== undefined) user.permissions = dto.permissions;
     if (dto.isActive !== undefined) user.isActive = dto.isActive;
     if (dto.name) user.name = dto.name.trim();
 
@@ -461,6 +567,7 @@ export class AuthService implements OnModuleInit {
         email: user.email,
         name: user.name,
         role: user.role,
+        permissions: user.permissions || [],
         isActive: user.isActive,
       },
     };
@@ -476,10 +583,18 @@ export class AuthService implements OnModuleInit {
       );
     }
 
-    const user = await this.userModel.findByIdAndDelete(id);
+    const user = await this.userModel.findById(id);
     if (!user) {
       throw new NotFoundException('User not found.');
     }
+
+    if (user.role === 'SuperAdmin' || user.email === 'hiverift@gmail.com') {
+      throw new BadRequestException(
+        'The primary SuperAdmin account cannot be deleted.',
+      );
+    }
+
+    await this.userModel.findByIdAndDelete(id);
 
     return {
       success: true,
