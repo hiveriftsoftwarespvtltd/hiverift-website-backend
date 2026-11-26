@@ -92,7 +92,24 @@ export class BlogService {
         } catch (e) {}
       }
 
-      const slug = createBlogDto.slug || this.generateSlug(createBlogDto.title);
+      let seo = createBlogDto.seo;
+      if (typeof seo === 'string') {
+        try {
+          seo = JSON.parse(seo);
+        } catch (e) {}
+      }
+
+      let faqs = createBlogDto.faqs;
+      if (typeof faqs === 'string') {
+        try {
+          faqs = JSON.parse(faqs);
+        } catch (e) {}
+      }
+
+      const slug = createBlogDto.slug
+        ? this.generateSlug(createBlogDto.slug)
+        : this.generateSlug(createBlogDto.title);
+
       let imagePath = file
         ? file.filename || file.originalname
         : typeof createBlogDto.image === 'string'
@@ -114,6 +131,11 @@ export class BlogService {
         author: createBlogDto.author || 'HiveRift Team',
         authorRole: createBlogDto.authorRole || 'Tech & Strategy',
         image: imagePath,
+        imageAlt: createBlogDto.imageAlt || '',
+        imageTitle: createBlogDto.imageTitle || '',
+        imageCaption: createBlogDto.imageCaption || '',
+        seo: seo || undefined,
+        faqs: Array.isArray(faqs) ? faqs : content?.faqs || [],
         content,
         isPublished: createBlogDto.isPublished !== false,
         createdAt: new Date(),
@@ -170,6 +192,11 @@ export class BlogService {
               author: 1,
               authorRole: 1,
               image: 1,
+              imageAlt: 1,
+              imageTitle: 1,
+              imageCaption: 1,
+              seo: 1,
+              faqs: 1,
               isPublished: 1,
               createdAt: 1,
               updatedAt: 1,
@@ -271,7 +298,21 @@ export class BlogService {
         } catch (e) {}
       }
 
-      if (updateBlogDto.title && !updateBlogDto.slug) {
+      if (updateData.seo && typeof updateData.seo === 'string') {
+        try {
+          updateData.seo = JSON.parse(updateData.seo);
+        } catch (e) {}
+      }
+
+      if (updateData.faqs && typeof updateData.faqs === 'string') {
+        try {
+          updateData.faqs = JSON.parse(updateData.faqs);
+        } catch (e) {}
+      }
+
+      if (updateBlogDto.slug) {
+        updateData.slug = this.generateSlug(updateBlogDto.slug);
+      } else if (updateBlogDto.title && !existing.slug) {
         updateData.slug = this.generateSlug(updateBlogDto.title);
       }
 
