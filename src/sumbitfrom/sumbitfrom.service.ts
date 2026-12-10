@@ -10,10 +10,66 @@ export class SubmitFromService {
   constructor(
     @InjectModel(SubmitFrom.name)
     private readonly submitFromModel: Model<SubmitFromDocument>,
-  ) {}
+  ) { }
+
+  private extractAttribution(dto: any) {
+    const clean = (val: unknown) =>
+      typeof val === 'string' ? val.trim() : '';
+
+    return {
+      utm_source: clean(dto?.utm_source || dto?.utmSource),
+      utm_medium: clean(dto?.utm_medium || dto?.utmMedium),
+      utm_campaign: clean(dto?.utm_campaign || dto?.utmCampaign),
+      utm_content: clean(dto?.utm_content || dto?.utmContent),
+      landing_page: clean(dto?.landing_page || dto?.landingPage),
+      sourcePage: clean(dto?.sourcePage || dto?.source_page),
+    };
+  }
+
+  private escapeHtml(value: unknown): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private buildAttributionEmailSection(data: any): string {
+    const rows = [
+      ['UTM Source', data.utm_source],
+      ['UTM Medium', data.utm_medium],
+      ['UTM Campaign', data.utm_campaign],
+      ['UTM Content', data.utm_content],
+      ['Landing Page', data.landing_page],
+      ['Submitted On Page', data.sourcePage],
+    ].filter(([, val]) => Boolean(val));
+
+    if (rows.length === 0) return '';
+
+    return `
+      <div style="margin-top:20px;">
+        <p style="margin:0 0 6px; font-weight:600; color:#555;">
+          Campaign &amp; Page Attribution
+        </p>
+        <table style="width:100%; border-collapse:collapse; font-size:13px; background:#f8fafc; border-radius:6px; overflow:hidden;">
+          ${rows
+        .map(
+          ([label, val]) => `
+            <tr>
+              <td style="padding:8px 10px; font-weight:600; color:#555; width:35%; border-bottom:1px solid #e2e8f0;">${this.escapeHtml(label)}</td>
+              <td style="padding:8px 10px; color:#0f172a; font-family:monospace; border-bottom:1px solid #e2e8f0;">${this.escapeHtml(val)}</td>
+            </tr>`,
+        )
+        .join('')}
+        </table>
+      </div>
+    `;
+  }
 
   async create(dto: CreateSubmitFromDto, file?: Express.Multer.File) {
     try {
+      const attribution = this.extractAttribution(dto);
       const docToInsert = {
         fullName: dto.fullName || 'N/A',
         email: dto.email || 'N/A',
@@ -22,6 +78,7 @@ export class SubmitFromService {
         portfolio: dto.portfolio || '',
         coverLetter: dto.coverLetter || '',
         resume: file ? file.originalname : '',
+        ...attribution,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -65,6 +122,7 @@ export class SubmitFromService {
 
   async createContactInquiry(dto: any) {
     try {
+      const attribution = this.extractAttribution(dto);
       const docToInsert = {
         name: dto.name || dto.fullName || 'N/A',
         email: dto.email || 'N/A',
@@ -72,6 +130,7 @@ export class SubmitFromService {
         company: dto.company || 'N/A',
         service: dto.service || 'General Inquiry',
         message: dto.message || dto.details || 'N/A',
+        ...attribution,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -197,9 +256,10 @@ export class SubmitFromService {
                   Cover Letter
                 </p>
                 <div style="background:#f8fafc; padding:12px; border-radius:6px; border-left: 4px solid #059669;">
-                  ${String(data.coverLetter || '').replace(/\n/g, '<br>')}
+                  ${this.escapeHtml(data.coverLetter || '').replace(/\n/g, '<br>')}
                 </div>
               </div>
+              ${this.buildAttributionEmailSection(data)}
             </div>
 
             <!-- Footer -->
@@ -296,9 +356,10 @@ export class SubmitFromService {
                   Message / Project Details
                 </p>
                 <div style="background:#f8fafc; padding:12px; border-radius:6px; border-left: 4px solid #059669;">
-                  ${String(data.message).replace(/\n/g, '<br>')}
+                  ${this.escapeHtml(data.message).replace(/\n/g, '<br>')}
                 </div>
               </div>
+              ${this.buildAttributionEmailSection(data)}
             </div>
 
             <!-- Footer -->

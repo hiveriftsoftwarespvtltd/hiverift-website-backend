@@ -73,6 +73,24 @@ export class SubmitFrom {
 
   @Prop({ required: false, default: 'Website Inquiry' })
   source?: string;
+
+  @Prop({ required: false, default: '' })
+  utm_source?: string;
+
+  @Prop({ required: false, default: '' })
+  utm_medium?: string;
+
+  @Prop({ required: false, default: '' })
+  utm_campaign?: string;
+
+  @Prop({ required: false, default: '' })
+  utm_content?: string;
+
+  @Prop({ required: false, default: '' })
+  landing_page?: string;
+
+  @Prop({ required: false, default: '' })
+  sourcePage?: string;
 }
 
 export const SubmitFromSchema = SchemaFactory.createForClass(SubmitFrom);
